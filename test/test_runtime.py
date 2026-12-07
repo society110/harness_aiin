@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 
 from core.message import MessageRole, MessageType, ToolCallMessage
 from runtime import llm
+from runtime.__main__ import main
 from runtime.engine import RuntimeEngine
 from tools.echo import EchoTool
 from tools.registry import ToolRegistry
@@ -42,6 +44,33 @@ def test_model_reply_through_runtime(monkeypatch, caplog):
     assert response.content == "391"
     start, end = caplog.records
     assert start.args[:2] == end.args[:2]
+
+
+def test_interactive_chat_reuses_history_after_failed_request(monkeypatch, capsys):
+    inputs = iter(["我叫小王", "这个请求会失败", "我叫什么？", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(inputs))
+    monkeypatch.setattr(sys, "argv", ["runtime", "--chat"])
+    requests = []
+
+    def fake_model(messages):
+        requests.append(messages)
+        if len(requests) == 2:
+            raise RuntimeError("连接超时")
+        return "你好，小王。" if len(requests) == 1 else "你叫小王。"
+
+    monkeypatch.setattr(llm, "request_text", fake_model)
+
+    asyncio.run(main())
+
+    assert len(requests) == 3
+    assert requests[-1] == [
+        {"role": "user", "content": "我叫小王"},
+        {"role": "assistant", "content": "你好，小王。"},
+        {"role": "user", "content": "我叫什么？"},
+    ]
+    output = capsys.readouterr().out
+    assert "请求失败：连接超时" in output
+    assert "助手：你叫小王。" in output
 
 
 @pytest.mark.parametrize("text", ["你好", ""])
