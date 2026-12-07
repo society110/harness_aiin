@@ -1,18 +1,33 @@
 """
 
 """
+import asyncio
+import logging
+from collections.abc import Callable
+from time import perf_counter
+
 from runtime.state import SessionState
 from core.message import Message, MessageType, ToolCallMessage, MessageRole,ToolResultMessage
 from tools.registry import ToolRegistry
 
 
+logger = logging.getLogger(__name__)
+
+
 class RuntimeEngine:
-    def __init__(self, tool_registry: ToolRegistry,max_turns:int = 10):
+    def __init__(
+        self,
+        tool_registry: ToolRegistry,
+        max_turns: int = 10,
+        *,
+        request_text: Callable[[list[dict[str, str]]], str] | None = None,
+    ):
         if max_turns < 1:
             raise ValueError("max_turns 必须大于 0")
 
         self.tool_registry = tool_registry
         self.max_turns = max_turns
+        self.request_text = request_text
 
 
     async def _execute_tool(self, tool_call: ToolCallMessage) -> ToolResultMessage:
@@ -45,11 +60,28 @@ class RuntimeEngine:
                 content=f"{type(exc).__name__}: {exc}",
                 status="error",
             )
-    # 这里由你实现
-    #现在里面的假逻辑是为了调试，但 _infer() 本身的职责是“调用模型，获得下一步回应”。
     async def _infer(self, state: SessionState) -> Message:
         if not state.messages:
             raise ValueError("推理前需要先添加消息")
+        if self.request_text is not None:
+            messages = [
+                {"role": message.role.value, "content": message.content}
+                for message in state.messages
+                if message.type == MessageType.TEXT
+            ]
+            started = perf_counter()
+            logger.info("模型请求开始 session=%s turn=%d", state.session_id, state.current_turn)
+            try:
+                content = await asyncio.to_thread(self.request_text, messages)
+            except Exception:
+                logger.warning("模型请求失败 session=%s turn=%d", state.session_id, state.current_turn)
+                raise
+            logger.info(
+                "模型请求成功 session=%s turn=%d elapsed=%.2fs chars=%d",
+                state.session_id, state.current_turn, perf_counter() - started, len(content),
+            )
+            return Message(role=MessageRole.ASSISTANT, type=MessageType.TEXT, content=content)
+
         #取最后一条消息
         last_message = state.messages[-1]
         if last_message.type == MessageType.TOOL_RESULT:

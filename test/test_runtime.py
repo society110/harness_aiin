@@ -1,13 +1,47 @@
 """验证假模型与工具闭环，不访问真实 API。"""
 
 import asyncio
+import json
+from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 
 from core.message import MessageRole, MessageType, ToolCallMessage
+from runtime import llm
 from runtime.engine import RuntimeEngine
 from tools.echo import EchoTool
 from tools.registry import ToolRegistry
+
+
+def test_model_reply_through_runtime(monkeypatch, caplog):
+    monkeypatch.setattr(llm, "get_config", lambda: SimpleNamespace(
+        LLM_BASE_URL="https://example.test/v1/",
+        AGENS_MODEL_TEXT="test-model",
+        LLM_API_KEY="test-key",
+        EXECUTION_TIMEOUT_SECONDS=5,
+    ))
+
+    def fake_urlopen(request, *, timeout):
+        assert request.full_url == "https://example.test/v1/chat/completions"
+        assert timeout == 5
+        assert json.loads(request.data) == {
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "17 × 23 等于多少？"}],
+        }
+        return BytesIO(b'{"choices": [{"message": {"content": "391"}}]}')
+
+    monkeypatch.setattr(llm, "urlopen", fake_urlopen)
+    caplog.set_level("INFO", logger="runtime.engine")
+    engine = RuntimeEngine(ToolRegistry(), request_text=llm.request_text)
+
+    response = asyncio.run(engine.run("17 × 23 等于多少？"))
+
+    assert response.role == MessageRole.ASSISTANT
+    assert response.type == MessageType.TEXT
+    assert response.content == "391"
+    start, end = caplog.records
+    assert start.args[:2] == end.args[:2]
 
 
 @pytest.mark.parametrize("text", ["你好", ""])
