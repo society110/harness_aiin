@@ -99,9 +99,8 @@ class RuntimeEngine:
             tool_params={"text": last_message.content},
         )
 
-    async def run(self, user_input: str, *, state: SessionState | None = None) -> Message:
-        if state is None:
-            state = SessionState()
+    async def run(self, user_input: str) -> Message:
+        state = SessionState()
 
         user_message = Message(
             role=MessageRole.USER,
