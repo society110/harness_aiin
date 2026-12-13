@@ -1,6 +1,4 @@
-"""
-
-"""
+"""处理会话中的一次用户输入，协调推理、工具执行和最终回复。"""
 import asyncio
 import logging
 from collections.abc import Callable
@@ -99,8 +97,17 @@ class RuntimeEngine:
             tool_params={"text": last_message.content},
         )
 
-    async def run(self, user_input: str) -> Message:
-        state = SessionState()
+    async def run(self, user_input: str, *, state: SessionState | None = None) -> Message:
+        """运行一次完整的 Agent 流程，接收用户输入并返回最终回复。
+
+        调用方可在连续调用中复用 state，省略时创建独立会话。
+        同一会话中的调用应依次执行。失败时丢弃本次追加的消息。
+        收到工具调用消息时执行工具、记录结果，并进入下一轮推理。
+        收到最终回复时立即返回；超过 max_turns 且仍未得到回复时抛出异常。
+        """
+        if state is None:
+            state = SessionState()
+        history_start = len(state.messages)
 
         user_message = Message(
             role=MessageRole.USER,
@@ -108,18 +115,23 @@ class RuntimeEngine:
             content=user_input,
         )
 
-        state.add_message(user_message)
-        """先获取回应 再看是否要工具调用 有则执行 结果放进去 没有则返回结果"""
-        for _ in range(self.max_turns):
-            state.current_turn += 1
+        completed = False
+        try:
+            state.add_message(user_message)
+            for _ in range(self.max_turns):
+                state.current_turn += 1
 
-            response = await self._infer(state)
-            state.add_message(response)
+                response = await self._infer(state)
+                state.add_message(response)
 
-            if isinstance(response, ToolCallMessage):
-                tool_result = await self._execute_tool(response)
-                state.add_message(tool_result)
-            else:
-                return response
+                if isinstance(response, ToolCallMessage):
+                    tool_result = await self._execute_tool(response)
+                    state.add_message(tool_result)
+                else:
+                    completed = True
+                    return response
 
-        raise RuntimeError("超过最大推理轮数")
+            raise RuntimeError("超过最大推理轮数")
+        finally:
+            if not completed:
+                del state.messages[history_start:]

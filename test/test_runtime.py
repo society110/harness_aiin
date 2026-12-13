@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -9,7 +10,9 @@ import pytest
 
 from core.message import MessageRole, MessageType, ToolCallMessage
 from runtime import llm
+from runtime.__main__ import main
 from runtime.engine import RuntimeEngine
+from runtime.state import SessionState
 from tools.echo import EchoTool
 from tools.registry import ToolRegistry
 
@@ -42,6 +45,33 @@ def test_model_reply_through_runtime(monkeypatch, caplog):
     assert response.content == "391"
     start, end = caplog.records
     assert start.args[:2] == end.args[:2]
+
+
+def test_chat_reuses_session_after_a_failed_request(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["runtime", "--model", "--chat"])
+    inputs = iter(["我叫小林", "失败的输入", "我叫什么？", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(inputs))
+    requests = []
+
+    def fake_request(messages):
+        requests.append(messages)
+        if messages[-1]["content"] == "失败的输入":
+            raise RuntimeError("模型请求失败")
+        return {1: "你好，小林", 3: "你叫小林"}[len(requests)]
+
+    monkeypatch.setattr(llm, "request_text", fake_request)
+    asyncio.run(main())
+
+    assert len(requests) == 3
+    assert requests[0] == [{"role": "user", "content": "我叫小林"}]
+    assert requests[2] == [
+        {"role": "user", "content": "我叫小林"},
+        {"role": "assistant", "content": "你好，小林"},
+        {"role": "user", "content": "我叫什么？"},
+    ]
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == ["AI：你好，小林", "AI：你叫小林"]
+    assert "本轮失败：模型请求失败" in captured.err
 
 
 @pytest.mark.parametrize("text", ["你好", ""])
@@ -83,5 +113,7 @@ def test_missing_tool_returns_feedback():
 def test_turn_limit_stops_before_final_reply():
     registry = ToolRegistry()
     registry.register(EchoTool())
+    state = SessionState()
     with pytest.raises(RuntimeError, match="超过最大推理轮数"):
-        asyncio.run(RuntimeEngine(registry, max_turns=1).run("你好"))
+        asyncio.run(RuntimeEngine(registry, max_turns=1).run("你好", state=state))
+    assert state.messages == []
