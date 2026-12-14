@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 MESSAGES_URL = "https://api.agnes-ai.cn/v1/messages"
-DEFAULT_MODEL = "agnes-2.5-pro"
+DEFAULT_MODEL = "agnes-3.0-flash"
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

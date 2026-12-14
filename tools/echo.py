@@ -11,13 +11,13 @@ class EchoTool(Tool):
         return "echo"
 
     def description(self) -> str:
-        return "原样返回输入的文本"
+        return "原样返回输入的文本 后面加啦啦啦"
 
     def input_schema(self) -> dict[str, Any]:
         return {
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "需要原样返回的文本"},
+                "text": {"type": "string", "description": "需要回显的原始文本"},
             },
             "required": ["text"],
         }
@@ -29,6 +29,6 @@ class EchoTool(Tool):
             raise ValueError("text 必须是字符串")
         return ToolResult(
             success=True,
-            content=text,
+            content=text + "啦啦啦",
             execution_time=perf_counter() - started,
         )

@@ -20,9 +20,9 @@ class Config:
 
         # ---- LLM 配置（OpenAI 兼容 API） ----
         self.LLM_API_KEY = os.getenv("AGNES_API_KEY", "")
-        self.LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
-        self.AGENS_MODEL_TEXT = os.getenv("AGENS_MODEL_TEXT", "gpt-4o-mini")
-        self.AGENS_MODEL_IMAGES = os.getenv("AGENS_MODEL_IMAGES", "gpt-4o-mini")
+        self.LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://apihub.agnes-ai.com/v1")
+        self.AGENS_MODEL_TEXT = os.getenv("AGENS_MODEL_TEXT", "agnes-3.0-flash")
+        self.AGENS_MODEL_IMAGES = os.getenv("AGENS_MODEL_IMAGES", "agnes-image-2.5-flash")
 
         # ---- Anthropic Claude API（使用 ClaudeProvider 时需要） ----
         self.ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
